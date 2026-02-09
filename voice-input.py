@@ -15,6 +15,9 @@ import sys
 import time
 import threading
 import math
+import io
+import wave
+import struct
 
 import numpy as np
 import sounddevice as sd
@@ -39,48 +42,54 @@ WHISPER_MODEL = "base"     # ~150MB download on first run
 WHISPER_DEVICE = "cpu"     # Use "cuda" if you have a GPU + CUDA setup
 WHISPER_COMPUTE = "int8"   # Fast on CPU
 
+BEEP_VOLUME = 0.118        # Beep amplitude (0.0–1.0).
+BEEP_RATE = 44100          # Playback sample rate for beeps
+
 
 # ---------------------------------------------------------------------------
-# Audio feedback (Windows beeps via winsound, silent on other platforms)
+# Audio feedback (in-memory WAV via winsound — avoids sounddevice conflicts)
 # ---------------------------------------------------------------------------
-def beep_listening():
-    """High tone = started listening."""
+def _tone(freq, duration, volume=None):
+    """Play a sine wave tone using winsound.PlaySound with an in-memory WAV."""
+    import winsound
+    vol = volume if volume is not None else BEEP_VOLUME
+    n_samples = int(BEEP_RATE * duration)
+    buf = io.BytesIO()
+    with wave.open(buf, 'wb') as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(BEEP_RATE)
+        for i in range(n_samples):
+            sample = int(vol * 32767 * math.sin(2 * math.pi * freq * i / BEEP_RATE))
+            wf.writeframes(struct.pack('<h', sample))
     try:
-        import winsound
-        winsound.Beep(1200, 150)
+        winsound.PlaySound(buf.getvalue(), winsound.SND_MEMORY)
     except Exception:
         pass
+
+
+def beep_listening():
+    """High tone = started listening."""
+    _tone(1200, 0.15)
 
 
 def beep_processing():
     """Low tone = processing."""
-    try:
-        import winsound
-        winsound.Beep(600, 200)
-    except Exception:
-        pass
+    _tone(600, 0.20)
 
 
 def beep_done():
     """Double beep = done."""
-    try:
-        import winsound
-        winsound.Beep(1000, 100)
-        time.sleep(0.05)
-        winsound.Beep(1200, 100)
-    except Exception:
-        pass
+    _tone(1000, 0.10)
+    time.sleep(0.05)
+    _tone(1200, 0.10)
 
 
 def beep_error():
     """Descending tone = error."""
-    try:
-        import winsound
-        winsound.Beep(800, 100)
-        time.sleep(0.05)
-        winsound.Beep(400, 200)
-    except Exception:
-        pass
+    _tone(800, 0.10)
+    time.sleep(0.05)
+    _tone(400, 0.20)
 
 
 # ---------------------------------------------------------------------------
